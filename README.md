@@ -9,11 +9,12 @@ Universal Training and Business Consultancy Service Company (Est. 2017) — accr
 | Layer | Technology |
 |-------|-----------|
 | Framework | Next.js 15 (App Router, Server Actions) |
-| Database | Supabase PostgreSQL (via `pg` pool) |
+| Database | SQLite (`node:sqlite` WAL mode, `data/lms.sqlite`) — migrated from Supabase PostgreSQL |
+| Live Classroom | Native WebRTC (`RTCPeerConnection` + signaling API, screen share, chat, hand raise) |
 | Auth | Cookie-based sessions (scrypt hashing) |
-| Payments | SantimPay integration |
+| Payments | Receipt upload + Admin approval (SantimPay ready) |
 | Process Manager | PM2 cluster mode |
-| File Storage | Local disk (`data/uploads/`) or DB fallback |
+| File Storage | Local disk streaming (`data/uploads/`) + YouTube embed support |
 | PDF Processing | unpdf |
 | Email | Nodemailer (SMTP) |
 | SMS | Webhook (configurable) |
@@ -26,22 +27,27 @@ Universal Training and Business Consultancy Service Company (Est. 2017) — accr
 lms/
 ├── app/
 │   ├── admin/          # Admin & instructor dashboard
-│   ├── api/            # REST API routes
+│   ├── api/            # REST API routes (courses, live, upload, exams, certs)
 │   ├── auth/           # Login & register pages
+│   ├── complete/       # Course completion & auto-code certificate page
 │   ├── dashboard/      # Trainee dashboard
 │   ├── exam/           # Timed exam UI
-│   ├── learn/          # Lesson viewer
-│   ├── certificate/    # Certificate PDF renderer
+│   ├── learn/          # Lesson viewer (Video upload + YouTube embed)
+│   ├── live/           # Teacher Live Studio (class picker + online students)
+│   ├── meet/           # Native WebRTC Live Classroom
+│   ├── certificate/    # Branded PDF certificate renderer with logo & QR
 │   ├── verify/         # Public certificate verification
 │   └── actions.js      # All server actions
 ├── lib/
 │   ├── auth.js         # Session management
 │   ├── course.js       # Course state & grading logic
-│   ├── db.js           # PostgreSQL queries & file save
+│   ├── db.js           # SQLite (node:sqlite) WAL database & streaming save
 │   ├── security.js     # CSRF, rate limiting, encryption
 │   ├── santimpay.js    # Payment gateway
 │   └── settings.js     # Platform settings
-├── data/uploads/       # Uploaded videos & materials
+├── data/
+│   ├── lms.sqlite      # Primary SQLite database (gitignored)
+│   └── uploads/        # Uploaded videos, receipts & materials (gitignored)
 ├── tests/
 │   └── api.test.mjs    # Full API test suite (46 tests)
 ├── deploy.bat          # Safe build + restart script
@@ -196,6 +202,12 @@ Register-ScheduledTask -TaskName "PM2-LMS" -Action $action -Trigger $trigger -Ru
 | GET | `/api/consultancy` | auth | List consultancy requests |
 | POST | `/api/consultancy` | auth | Submit consultancy request |
 | PATCH | `/api/consultancy/:id` | instructor | Update consultancy |
+| POST | `/api/upload` | instructor | Stream-upload large videos/materials to disk |
+| GET | `/api/live` | staff | List classes with online/in-room student counts |
+| POST | `/api/live` | instructor | Start a native live session |
+| PATCH | `/api/live` | instructor | Update live session status |
+| GET | `/api/live/:id/signal` | enrolled/staff | Poll WebRTC signals, chat & live roster |
+| POST | `/api/live/:id/signal` | enrolled/staff | Join, leave, signal, chat, mute all, kick, end |
 | GET | `/api/admin/audit` | super | Audit log |
 | PATCH | `/api/admin/certificates/:id` | approver | Revoke/restore/edit cert |
 
@@ -223,12 +235,12 @@ BASE_URL=http://192.168.1.7:3000 node tests/api.test.mjs
 ## Certificate Flow
 
 1. Trainee completes all lessons + passes all 4 exams (weighted total ≥ 60%)
-2. **"Request Certificate"** button appears on dashboard
-3. Trainee clicks → request sent to admin
+2. Redirects to `/complete/:courseId` (**Start Your Training & Corporate Consultancy**)
+3. Automatic `cert_req` (`pending`) is created for Admin review
 4. Admin opens **"Cert Requests"** tab → clicks **"Issue Certificate"**
-5. Certificate created → trainee notified by email/SMS
-6. Trainee downloads PDF from dashboard
-7. Anyone can verify at `/verify` using the serial number
+5. Auto-generated unique code (`UNV-YYYY-XXXXXXXXXX`) is saved in SQLite
+6. Trainee downloads the branded PDF certificate (with company logo, gold seal & QR code)
+7. Scanning the QR code opens `/certificate/:serial` directly; `/verify` also supports manual serial lookup
 
 ---
 
